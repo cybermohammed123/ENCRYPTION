@@ -1,0 +1,3 @@
+cert_creation file is a doc step by step of how to assign a digital cert to your puplic key and your private key using openssl tool
+
+cert is a way to verifies who this key belongs to so you know that the person that asks for the key is not someone with a malicious purposes 
