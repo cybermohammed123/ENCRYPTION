@@ -1,0 +1,157 @@
+1- The first step in setting up a CA with the OpenSSL command-line tool is creating an environment for it to run in. Several files and directories must be created. The easiest way to set everything up
+is from the command line, using your favorite text editor to create the necessary files
+
+choose a location for all of our CA's files to reside. For our example, we use /opt/exampleca as the root directory for our CA, but you may choose any location you like on your system
+
+2- Within the CA directory, we need to create two subdirectories. We'll name them certs and private. The subdirectory certs will be used to keep copies of all of the certificates that we issue with our CA.
+The subdirectory private will be used to keep a copy of the CA certificate's private key.
+
+most of the file are okay to be puplic only one is not okay is the private key file
+
+3- we will create three files that our CA infrastructure will need. The first file is used to keep track of the last serial number that was used to issue a certificate. It's important
+that no two certificates ever be issued with the same serial number from the same CA. We'll call this file serial and initialize it to contain the number 1.
+
+OpenSSL is somewhat quirky about how it handles this file. It expects the value to be in hex, and it must contain at least two digits, so we must pad the value by prepending a zero to it.
+
+The second file is a database of sorts that keeps track of the certificates that have been issued by the CA. Since no certificates have been issued at 
+this point and OpenSSL requires that the file exist, we'll simply create an empty file. We'll call this file index.txt
+
+4- One more file still needs to be created, but it is significantly more complex than the first two files that we've already created. It is a configuration file that will be used by the OpenSSL command
+line tool to obtain information about how to issue certificates.
+
+The OpenSSL command for the CA functions is aptly named ca, his section is quite simple, containing only a single key: default_ca. The value is the name of a section containing the configuration for the default CA.
+
+this is the configuration file:
+[ ca ]
+default_ca = exampleca
+[ exampleca ]
+dir             = /opt/exampleca
+certificate     = $dir/cacert.pem
+database        = $dir/index.txt
+new_certs_dir   = $dir/certs
+private_key     = $dir/private/cakey.pem
+serial          = $dir/serial 
+
+default_crl_days= 7
+default_days    = 365
+default_md      = md5
+
+policy          = exampleca_policy
+x509_extensions = certificate_extensions
+
+[ exampleca_policy ]
+commonName             = supplied
+stateOrProvinceName    = supplied
+countryName            = supplied
+emailAddress           = supplied
+organizationName       = supplied
+organizationalUnitName = optional
+
+[ certificate_extensions ]
+basicConstraints = CA:false
+
+explain:
+default_ca. The value is the name of a section containing the configuration for the default CA
+
+The three keys, default_crl_days, default_days, and default_md, correspond to the command-line crldays, days, and md options, and may be overridden by using them.
+
+The default_crl_days key specifies the number of days between CRLs. You may wish to use default_crl_hours instead if you plan to publish CRLs more than once a day. This setting computes the nextUpdate field of the CRL when it is generated.
+
+The default_days key specifies the number of days an issued certificate will be valid. The default_md specifies the message digest algorithm that will be used to sign issued certificates and CRLs. Possible legal
+values for this key include md5, sha1
+
+The policy key specifies the name of a section that will be used for the default policy. It may be overridden on the command line with the policy option. A policy definition is a set of keys with
+the same name as the fields in a certificate's distinguished name. For each key or field, there are three legal values: match, supplied, or optional. A value of match means that the field by
+that name in a certificate request must match the same field in the CA's certificate. A value of supplied means that the certificate request must contain the field. A value of optional means
+that the field is not required in the certificate request.
+
+The x509_extensions key specifies the name of a section that will contain the extensions to be added to each certificate issued by our CA
+If this key is absent, OpenSSL creates an X.509v1 certificate, but if it is present, even if it is empty, an X.509v3 certificate is created.
+
+Now that we've created a configuration file, we need to tell OpenSSL where to find it. By default, OpenSSL uses a system-wide configuration file. Its location is determined by your particular installation, 
+but common locations are /usr/local/ssl/lib/openssl.cnf or /usr/share/ssl/openssl.cnf.
+
+Since we've created our own configuration file solely for the use of our CA, we do not want to use the system-wide configuration file. There are two ways to tell OpenSSL where to find our
+configuration file: using the environment variable OPENSSL_CONF, or specifying the filename with the config option on the command line. Since we will issue a sizable number of commands
+that should make use of our configuration file, the easiest way for us to tell OpenSSL about it is through the environment
+
+like this:
+OPENSSL_CONF=/opt/exampleca/openssl.cnf
+export OPENSSL_CONF
+
+.
+we needs a certificate of its own with which to sign the certificates that it issues. This certificate will also be used to sign any CRLs that are published. Any certificate that has the authority to sign certificates and CRLs will do. By this definition, a certificate from another CA or a self-signed root certificate will work.
+we should create our own self-signed root certificate to do the job
+
+and now we are fonna add more information to our confg file:
+[ req ]
+default_bits        = 2048
+default_keyfile     = /opt/exampleca/private/cakey.pem
+default_md          = md5
+prompt              = no
+distinguished_name  = root_ca_distinguished_name
+x509_extensions     = root_ca_extensions
+
+[ root_ca_distinguished_name ]
+commonName          = Example CA
+stateOrProvinceName = Virginia
+countryName         = US
+emailAddress        = ca@exampleca.org
+organizationName    = Root Certification Authority
+
+[ root_ca_extensions ]
+basicConstraints    = CA:true
+
+explain: 
+The default_bits key in the req section tells OpenSSL to generate a private key for the certificate with a length of 2,048 bits. If we don't specify this, the default is to use 512 bits. A key
+length of 2,048 bits provides significantly more protection than 512, and for a self-signed root certificate
+
+The default_keyfile key in the req section tells OpenSSL where to write the newly generated private key.
+
+The default_md key in the req section tells OpenSSL which message digest algorithm to use to sign the key.
+
+The prompt and distinguished_name keys determine how OpenSSL gets the information it needs to fill in the certificate's distinguished name. By setting prompt to no, we're telling
+OpenSSL that it should get the information from the section named by the distinguished_name key
+
+
+The keys in the distinguished_name section that we've defined by the name of root_ca_distinguished_name are the names of the fields making up the
+distinguished name, and the values are the values that we want placed in the certificate for each field. We've included only the distinguished name fields that we previously configured as required
+and omitted the one optional field
+
+the x509_extensions key specifies the name of a section that contains the extensions that we want included in the certificate. The keys in the section we've named root_ca_extensions are the names of the extension fields that we want filled
+
+now it time to write the command:
+openssl req -x509 -newkey rsa -out cacert.pem -outform PEM
+
+When you run the command, OpenSSL prompts you twice to enter a passphrase to encrypt your private key. Remember that this private key is a very important key, so choose your passphrase accordingly.
+
+
+Everything is now set up for our CA, and it's time to take it out for a test drive by issuing a certificate. To do that, we need a certificate request. It's also a good idea to know how to create a
+certificate request
+
+To create a certificate request:
+start with a clean shell without the OPENSSL_CONF environment variable set so that the default configuration file is used. We don't want to use our custom
+configuration file to do this, as that configuration file is intended for use only by the CA, and generating a certificate request is not at all a function of a CA.
+
+start with a clean shell without the OPENSSL_CONF environment variable
+
+The command to generate a certificate request is similar to the command we used to create our self-signed root certificate. We use the command-line tool's req command, but we'll need to
+specify some extra parameters.
+
+openssl req -newkey rsa:1024 -keyout testkey.pem -keyform PEM -out testreq.pem
+The result of this command is the creation of two files: testreq.pem and testkey.pem. The former, testreq.pem, contains the certificate request
+
+testkey.pem contains the private key that matches the public key embedded in the certificate request. As part of the process to generate a certificate request, a new key pair was also generated
+
+The first passphrase that is prompted for is the passphrase used to encrypt the private key. The challenge phrase is stored in the certificate request, and is otherwise ignored by OpenSSL. Some CAs may make use
+of it, however.
+
+With a certificate request now in hand, we can use our CA to issue a certificate. For the sake of convenience in this example, the certificate request that we'll be using, testreq.pem, which we just
+created, should be in the CA's root directory
+
+using the req: openssl ca -in testreq.pem
+
+The first thing that happens is OpenSSL asks for a passphrase. The passphrase that it is looking for is not the passphrase for the certificate request, but the passphrase for the CA's private key
+
+After displaying the subject's distinguished name, OpenSSL prompts you for confirmation to sign the certificate. Since certificate requests are
+likely to come from people needing certificates from you, you should check to be sure that the information they've provided in their certificate requests is correct before issuing the certificate.
